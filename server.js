@@ -1,4 +1,3 @@
-// 烫烫烫锟斤拷锟斤拷 Ã¦Å“Â Ã¥Å Â¡Ã¥â„¢Â¨Ã¦Â Â¸Ã¥Â¿Æ’
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -137,6 +136,18 @@ app.post('/api/friends/add', (req, res) => {
 });
 
 // Ã¥Å“Â°Ã¥â€ºÂ¾Ã¦Å½Â¥Ã¥Â Â£
+app.post('/api/maps/delete', (req, res) => {
+    const { email, mapId } = req.body;
+    const mapIndex = db.maps.findIndex(m => m.id === mapId);
+    if (mapIndex >= 0) {
+        if (db.maps[mapIndex].creatorEmail === email) {
+            db.maps.splice(mapIndex, 1);
+            saveDB();
+            res.json({ success: true, message: '删除成功' });
+        } else { res.status(403).json({ success: false, message: '无权删除该地图' }); }
+    } else { res.status(404).json({ success: false, message: '地图不存在' }); }
+});
+
 app.get('/api/maps', (req, res) => {
   const mapsWithCounts = db.maps.map(m => ({ ...m, onlineCount: Array.from(players.values()).filter(p => p.room === m.id).length }));
   res.json({ success: true, maps: mapsWithCounts });

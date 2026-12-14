@@ -1,3 +1,4 @@
+// 烫烫烫锟斤拷锟斤拷 Ã¦Å“Â Ã¥Å Â¡Ã¥â„¢Â¨Ã¦Â Â¸Ã¥Â¿Æ’
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -156,7 +157,7 @@ app.post('/api/maps', (req, res) => {
   const body = req.body || {};
   const mapId = body.id && body.id !== 'map_local' && !body.id.startsWith('map_new_') ? body.id : `map_${Date.now()}`;
   const existingIdx = db.maps.findIndex(m => m.id === mapId);
-  const savedMap = { id: mapId, name: body.name || '未命名', creator: body.creator || 'Player', creatorEmail: body.creatorEmail || '', blocks: body.blocks||[], tools: body.tools||[], ui: body.ui||[], createdAt: new Date().toISOString() };
+  const savedMap = { id: mapId, name: body.name || '未命名', creator: body.creator || 'Player', creatorEmail: body.creatorEmail || '', blocks: body.blocks||[], tools: body.tools||[], ui: body.ui||[], hasScoreboard: body.hasScoreboard || false, createdAt: new Date().toISOString() };
   if (existingIdx >= 0 && body.overwrite) db.maps[existingIdx] = savedMap; else { savedMap.id = `map_${Date.now()}`; db.maps.unshift(savedMap); }
   saveDB(); io.emit('mapPublished', savedMap); res.json({ success: true, map: savedMap });
 });
@@ -177,7 +178,7 @@ io.on('connection', (socket) => {
     }
     const playerState = {
       socketId: socket.id, name: info.name || 'Player', email: info.email || '', avatarColor: info.avatarColor || '#00f2fe',
-      skinData: info.skinData || null, room: mapId, health: 100, x: info.x || 0, y: info.y || 2, z: info.z || 0, rotY: info.rotY || 0
+      skinData: info.skinData || null, room: mapId, health: 100, score: 0, x: info.x || 0, y: info.y || 2, z: info.z || 0, rotY: info.rotY || 0
     };
     players.set(socket.id, playerState);
     socket.join(mapId);
@@ -202,7 +203,20 @@ io.on('connection', (socket) => {
       const target = players.get(attackData.targetId);
       target.health -= Number(attackData.damage) || 15;
       io.to(p.room).emit('healthUpdate', { id: target.socketId, health: target.health });
-      if (target.health <= 0) { target.health = 100; io.to(p.room).emit('playerDied', { id: target.socketId, killerName: p.name }); }
+      if (target.health <= 0) { 
+        target.health = 100; 
+        p.score = (p.score || 0) + 1;
+        io.to(p.room).emit('playerDied', { id: target.socketId, killerName: p.name }); 
+        io.to(p.room).emit('scoreUpdate', { id: p.socketId, score: p.score });
+      }
+    }
+  });
+
+  socket.on('playerWin', () => {
+    const p = players.get(socket.id);
+    if (p) {
+      p.score = (p.score || 0) + 5;
+      io.to(p.room).emit('scoreUpdate', { id: p.socketId, score: p.score });
     }
   });
 

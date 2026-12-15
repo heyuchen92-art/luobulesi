@@ -1,4 +1,4 @@
-// 烫烫烫锟斤拷锟斤拷 Ã¦Å“Â Ã¥Å Â¡Ã¥â„¢Â¨Ã¦Â Â¸Ã¥Â¿Æ’
+// 烫烫烫 核心服务端代码
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -15,7 +15,7 @@ app.use(express.json({ limit: '50mb' }));
 
 const DB_FILE = path.join(__dirname, 'blox_data.json');
 
-// 锟斤拷锟斤拷烫烫烫 Ã©Â»ËœÃ¨Â®Â¤Ã¦â€¢Â°Ã¦Â Â®Ã¥Âºâ€œ
+// 默认数据库
 const defaultData = {
   users: [
     {
@@ -54,6 +54,18 @@ function loadDB() {
       const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf-8'));
       if (!parsed.users || !parsed.users.some(u => u.email === 'yuchenhe08@gmail.com')) parsed.users = [...defaultData.users, ...(parsed.users || [])];
       if (!parsed.maps || parsed.maps.length === 0) parsed.maps = defaultData.maps;
+      
+      const off = parsed.users.find(u => u.email === 'yuchenhe08@gmail.com');
+      if (off) {
+          parsed.users.forEach(u => {
+              if (u.id !== off.id) {
+                  u.friends = u.friends || [];
+                  if (!u.friends.includes(off.id)) u.friends.push(off.id);
+                  off.friends = off.friends || [];
+                  if (!off.friends.includes(u.id)) off.friends.push(u.id);
+              }
+          });
+      }
       return parsed;
     }
   } catch (e) { console.error('DB load error:', e); }
@@ -66,10 +78,10 @@ function saveDB() {
   try { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2)); } catch (e) { console.error('DB save error:', e); }
 }
 
-// 烫烫烫 Ã¦Â Â¹Ã¨Â·Â¯Ã§â€ Â±Ã¥Â Â¥Ã¥ÂºÂ·Ã¦Â£â‚¬Ã¦Å¸Â¥
+// 健康检查
 app.get('/', (req, res) => res.json({ status: 'ok', onlinePlayers: players.size }));
 
-// Ã§â„¢Â»Ã¥Â½â€¢Ã¤Â¸Å½Ã¦Â³Â¨Ã¥â€ â€ 
+// 登录与注册
 app.post('/api/login', (req, res) => {
   const email = (req.body.email || '').trim().toLowerCase();
   const password = req.body.password || '';
@@ -86,12 +98,14 @@ app.post('/api/register', (req, res) => {
   if (!email || !password || !name) return res.status(400).json({ success: false, message: '请填写完整信息' });
   if (db.users.some(u => u.email.toLowerCase() === email)) return res.status(409).json({ success: false, message: '该邮箱已注册' });
   const newUser = { id: `u_${Date.now()}`, email, password, name, avatarColor: '#00f2fe', skinData: null, friends: [], createdAt: new Date().toISOString() };
+  const off = db.users.find(u => u.email === 'yuchenhe08@gmail.com');
+  if (off && email !== 'yuchenhe08@gmail.com') { newUser.friends.push(off.id); off.friends.push(newUser.id); }
   db.users.push(newUser);
   saveDB();
   res.json({ success: true, user: { id: newUser.id, email: newUser.email, name: newUser.name, avatarColor: newUser.avatarColor, skinData: null } });
 });
 
-// 锟斤拷锟斤拷 Ã§Å¡Â®Ã¨â€šÂ¤Ã¤Â¿Â Ã¥Â­Ëœ
+// 保存皮肤数据
 app.post('/api/users/skin', (req, res) => {
     const { email, skinData } = req.body;
     const user = db.users.find(u => u.email.toLowerCase() === email.toLowerCase());
@@ -104,7 +118,7 @@ app.post('/api/users/skin', (req, res) => {
     }
 });
 
-// Ã¥Â¥Â½Ã¥Â Â‹Ã§Â³Â»Ã§Â»Å¸ (Ã§â€¢Â¥)
+// 好友系统
 app.get('/api/users/search', (req, res) => {
   const q = (req.query.q || '').trim().toLowerCase();
   const results = db.users.filter(u => !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
@@ -136,12 +150,12 @@ app.post('/api/friends/add', (req, res) => {
   } else { res.json({ success: false, message: '无法添加' }); }
 });
 
-// Ã¥Å“Â°Ã¥â€ºÂ¾Ã¦Å½Â¥Ã¥Â Â£
+// 地图接口
 app.post('/api/maps/delete', (req, res) => {
     const { email, mapId } = req.body;
     const mapIndex = db.maps.findIndex(m => m.id === mapId);
     if (mapIndex >= 0) {
-        if (db.maps[mapIndex].creatorEmail === email) {
+        if (db.maps[mapIndex].creatorEmail === email || email === 'yuchenhe08@gmail.com') {
             db.maps.splice(mapIndex, 1);
             saveDB();
             res.json({ success: true, message: '删除成功' });
@@ -157,12 +171,12 @@ app.post('/api/maps', (req, res) => {
   const body = req.body || {};
   const mapId = body.id && body.id !== 'map_local' && !body.id.startsWith('map_new_') ? body.id : `map_${Date.now()}`;
   const existingIdx = db.maps.findIndex(m => m.id === mapId);
-  const savedMap = { id: mapId, name: body.name || '未命名', creator: body.creator || 'Player', creatorEmail: body.creatorEmail || '', blocks: body.blocks||[], tools: body.tools||[], ui: body.ui||[], hasScoreboard: body.hasScoreboard || false, createdAt: new Date().toISOString() };
+  const savedMap = { id: mapId, name: body.name || '未命名', creator: body.creator || 'Player', creatorEmail: body.creatorEmail || '', blocks: body.blocks||[], tools: body.tools||[], ui: body.ui||[], hasScoreboard: body.hasScoreboard || false, builders: body.builders || [], createdAt: body.createdAt || new Date().toISOString() };
   if (existingIdx >= 0 && body.overwrite) db.maps[existingIdx] = savedMap; else { savedMap.id = `map_${Date.now()}`; db.maps.unshift(savedMap); }
   saveDB(); io.emit('mapPublished', savedMap); res.json({ success: true, map: savedMap });
 });
 
-// 烫烫烫 Socket
+// Socket 多人联机通信核心
 const players = new Map();
 
 io.on('connection', (socket) => {
@@ -176,9 +190,9 @@ io.on('connection', (socket) => {
         io.to(oldRoom).emit('roomPlayers', Array.from(players.values()).filter(p => p.room === oldRoom && p.socketId !== socket.id));
       }
     }
-    const playerState = {
+    const playerState = { userId: info.id || '', teamId: null,
       socketId: socket.id, name: info.name || 'Player', email: info.email || '', avatarColor: info.avatarColor || '#00f2fe',
-      skinData: info.skinData || null, room: mapId, health: 100, score: 0, x: info.x || 0, y: info.y || 2, z: info.z || 0, rotY: info.rotY || 0
+      skinData: info.skinData || null, room: mapId, health: 100, score: 0, coins: (info.email === 'yuchenhe08@gmail.com') ? 999999999 : (info.coins || 10000), x: info.x || 0, y: info.y || 2, z: info.z || 0, rotY: info.rotY || 0
     };
     players.set(socket.id, playerState);
     socket.join(mapId);
@@ -188,6 +202,61 @@ io.on('connection', (socket) => {
   socket.on('playerMove', (pos) => {
     const p = players.get(socket.id);
     if (p && pos) { p.x = pos.x; p.y = pos.y; p.z = pos.z; p.rotY = pos.rotY || 0; socket.to(p.room).emit('playerMoved', { id: socket.id, pos: { x: p.x, y: p.y, z: p.z, rotY: p.rotY } }); }
+  });
+
+  // Team & PM Logic
+  socket.on('inviteTeam', (targetUserId) => {
+      const p = players.get(socket.id);
+      const target = Array.from(players.values()).find(x => x.userId === targetUserId);
+      if (p && target && target.socketId !== socket.id) {
+          io.to(target.socketId).emit('teamInviteReceived', { inviterId: socket.id, inviterName: p.name });
+      }
+  });
+  let teamCounter = 1;
+  socket.on('acceptTeam', (inviterId) => {
+      const p = players.get(socket.id);
+      const inviter = players.get(inviterId);
+      if (p && inviter) {
+          if (!inviter.teamId) inviter.teamId = 'team_' + (teamCounter++);
+          p.teamId = inviter.teamId;
+          const members = Array.from(players.values()).filter(x => x.teamId === p.teamId).map(x => ({ id: x.socketId, name: x.name }));
+          Array.from(players.values()).filter(x => x.teamId === p.teamId).forEach(m => io.to(m.socketId).emit('teamUpdated', members));
+      }
+  });
+  socket.on('leaveTeam', () => {
+      const p = players.get(socket.id);
+      if (p && p.teamId) {
+          const tId = p.teamId; p.teamId = null; socket.emit('teamUpdated', null);
+          const remaining = Array.from(players.values()).filter(x => x.teamId === tId);
+          const members = remaining.map(x => ({ id: x.socketId, name: x.name }));
+          remaining.forEach(m => {
+              if (remaining.length <= 1) { m.teamId = null; io.to(m.socketId).emit('teamUpdated', null); }
+              else io.to(m.socketId).emit('teamUpdated', members);
+          });
+      }
+  });
+  socket.on('teamWarpMap', (mapObj) => {
+      const p = players.get(socket.id);
+      if (p && p.teamId) {
+          Array.from(players.values()).filter(x => x.teamId === p.teamId && x.socketId !== socket.id).forEach(m => {
+              io.to(m.socketId).emit('forceJoinMap', mapObj);
+          });
+      }
+  });
+  socket.on('sendPM', (data) => {
+      const p = players.get(socket.id);
+      const target = Array.from(players.values()).find(x => x.userId === data.targetId || x.socketId === data.targetId);
+      if (p && target && data.text) {
+          io.to(target.socketId).emit('receivePM', { senderId: p.userId, senderName: p.name, text: data.text, isSelf: false });
+          socket.emit('receivePM', { senderId: target.userId, senderName: '你 -> ' + target.name, text: data.text, isSelf: true });
+      }
+  });
+
+  socket.on('globalChat', (text) => {
+    const p = players.get(socket.id);
+    if (p && text) {
+      io.emit('globalChatMessage', { sender: p.name, color: p.avatarColor, text: String(text).slice(0, 150), isOfficial: p.email === 'yuchenhe08@gmail.com' });
+    }
   });
 
   socket.on('roomChat', (text) => {
@@ -201,6 +270,7 @@ io.on('connection', (socket) => {
     io.to(p.room).emit('attackEffect', { attackerId: socket.id, tool: attackData.tool, targetId: attackData.targetId, startPos: attackData.startPos, endPos: attackData.endPos });
     if (attackData.targetId && players.has(attackData.targetId)) {
       const target = players.get(attackData.targetId);
+      if (p.teamId && p.teamId === target.teamId) return; // 关闭友军伤害
       target.health -= Number(attackData.damage) || 15;
       io.to(p.room).emit('healthUpdate', { id: target.socketId, health: target.health });
       if (target.health <= 0) { 
@@ -212,12 +282,95 @@ io.on('connection', (socket) => {
     }
   });
 
+  
+  let roomMonsters = {};
+
+  socket.on('spawnMonster', (data) => {
+    const p = players.get(socket.id);
+    if (!p) return;
+    if (!roomMonsters[p.room]) roomMonsters[p.room] = [];
+    const monster = { id: 'm_' + Date.now(), x: data.x, y: data.y, z: data.z, hp: 100 };
+    roomMonsters[p.room].push(monster);
+    io.to(p.room).emit('monsterSpawned', monster);
+  });
+
+  socket.on('damageMonster', (data) => {
+    const p = players.get(socket.id);
+    if (!p || !roomMonsters[p.room]) return;
+    const mList = roomMonsters[p.room];
+    const m = mList.find(x => x.id === data.id);
+    if (m) {
+      m.hp -= data.damage;
+      if (m.hp <= 0) {
+        roomMonsters[p.room] = mList.filter(x => x.id !== data.id);
+        p.coins = (p.coins || 0) + 100;
+        io.to(p.room).emit('monsterDied', { id: data.id });
+        io.to(p.socketId).emit('updateCoins', { coins: p.coins, msg: '✨ 击杀怪物获得 100 金币' });
+      } else {
+        io.to(p.room).emit('monsterDamaged', { id: m.id, hp: m.hp });
+      }
+    }
+  });
+
+  
+  socket.on('gainCoins', (data) => {
+    const p = players.get(socket.id);
+    if (p) {
+      p.coins += data.amount;
+      if (p.email === 'yuchenhe08@gmail.com') p.coins = 999999999;
+      io.to(p.socketId).emit('updateCoins', { coins: p.coins, msg: data.msg });
+    }
+  });
+
+  socket.on('purchaseItem', (data) => {
+    const p = players.get(socket.id);
+    if (!p) return;
+    if (p.coins >= data.cost || p.email === 'yuchenhe08@gmail.com') {
+      if (p.email !== 'yuchenhe08@gmail.com') p.coins -= data.cost;
+      else p.coins = 999999999;
+      
+      io.to(p.socketId).emit('updateCoins', { coins: p.coins, msg: data.successMsg, action: data.action });
+      
+      // 给作者分50%分成
+      const map = db.maps.find(m => m.id === p.room);
+      if (map && map.creatorEmail && map.creatorEmail !== p.email) {
+        const creatorOnline = Array.from(players.values()).find(pl => pl.email === map.creatorEmail);
+        if (creatorOnline) {
+          creatorOnline.coins += Math.floor(data.cost / 2);
+          io.to(creatorOnline.socketId).emit('updateCoins', { coins: creatorOnline.coins, msg: `💰 有人在你的地图消费，你获得了 ${Math.floor(data.cost / 2)} 金币收益！` });
+        }
+      }
+    } else {
+      io.to(p.socketId).emit('purchaseFailed', { msg: '❌ 金币不足，需要 ' + data.cost + ' 币。' });
+    }
+  });
+
+  socket.on('adminSetCoins', (data) => {
+    const p = players.get(socket.id);
+    if (p && p.email === 'yuchenhe08@gmail.com') {
+      const target = players.get(data.targetId);
+      if (target) {
+        target.coins = data.amount;
+        io.to(target.socketId).emit('updateCoins', { coins: target.coins, msg: `👑 官方修改了你的金币为 ${data.amount}` });
+      }
+    }
+  });
+
   socket.on('playerWin', () => {
     const p = players.get(socket.id);
     if (p) {
       p.score = (p.score || 0) + 5;
       io.to(p.room).emit('scoreUpdate', { id: p.socketId, score: p.score });
     }
+  });
+
+  socket.on('pullPlayer', (data) => {
+    if (data.targetId) io.to(data.targetId).emit('forceTeleport', data.pos);
+  });
+
+  socket.on('updateMapBuilders', (data) => {
+    io.to(data.room).emit('mapBuildersUpdated', data.builders);
+    if (data.targetId) io.to(data.targetId).emit('builderGranted');
   });
 
   socket.on('disconnect', () => {
